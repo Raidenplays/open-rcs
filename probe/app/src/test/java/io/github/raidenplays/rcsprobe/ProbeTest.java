@@ -78,6 +78,15 @@ public class ProbeTest {
         assertFalse(seen.get().contains("msisdn"));
     }
 
+    @Test public void simIdsOnlyWhenGiven() {
+        String plain = Probe.query("samsung", "x", "16", "");
+        assertFalse(plain.contains("IMSI") || plain.contains("IMEI"));
+        assertTrue(plain.contains("default_sms_app=2"));
+        String sim = Probe.query("samsung", "x", "16", "", "302220000000001", "000000000000000");
+        assertTrue(sim.contains("&IMSI=302220000000001&IMEI=000000000000000"));
+        assertTrue(sim.contains("default_sms_app=1"));
+    }
+
     @Test public void verdicts() throws Exception {
         assertEquals(Probe.Verdict.CONFIG,
                 serve(200, "text/xml", null, String.format(CONFIG, "3"), "").verdict);
@@ -86,6 +95,7 @@ public class ProbeTest {
         assertEquals(Probe.Verdict.NEEDS_CODE, serve(200, null, "a=secret", "", "").verdict);
         assertEquals(Probe.Verdict.REFUSED, serve(403, null, null, "", "").verdict);
         assertEquals(Probe.Verdict.REFUSED, serve(511, null, null, "", "").verdict);
+        assertEquals(Probe.Verdict.BAD_REQUEST, serve(400, null, null, "", "").verdict);
         assertEquals(Probe.Verdict.BUSY, serve(503, null, null, "", "").verdict);
         assertEquals(Probe.Verdict.DEVICE_CHECK, serve(426, null, null, "", "").verdict);
         Probe.Result r = serve(200, "application/vnd.gsma.cfg-clientauth+xml", "a=b",

@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 final class Probe {
     interface Opener { URLConnection open(URL url) throws IOException; }
 
-    enum Verdict { CONFIG, DEVICE_CHECK, NEEDS_CODE, NOT_ENABLED, REFUSED, BUSY, UNCLEAR }
+    enum Verdict { CONFIG, DEVICE_CHECK, NEEDS_CODE, NOT_ENABLED, REFUSED, BAD_REQUEST, BUSY, UNCLEAR }
 
     static final class Result {
         Verdict verdict;
@@ -58,6 +58,11 @@ final class Probe {
     }
 
     static String query(String vendor, String model, String software, String msisdn) {
+        return query(vendor, model, software, msisdn, null, null);
+    }
+
+    static String query(String vendor, String model, String software, String msisdn,
+                        String imsi, String imei) {
         Map<String, String> p = new LinkedHashMap<>();
         p.put("vers", "0");
         p.put("provisioning_version", "5.0");
@@ -69,10 +74,12 @@ final class Probe {
         p.put("rcs_profile", "UP_2.4");
         p.put("client_vendor", "BRMB");
         p.put("client_version", "RCSAndrd-1.0");
-        p.put("default_sms_app", "2");
+        p.put("default_sms_app", imsi == null ? "2" : "1");
         p.put("SMS_port", "0");
         p.put("token", "");
         if (msisdn != null && !msisdn.isEmpty()) p.put("msisdn", msisdn);
+        if (imsi != null && imsi.matches("\\d{14,15}")) p.put("IMSI", imsi);
+        if (imei != null && imei.matches("\\d{15}")) p.put("IMEI", imei);
         // client_authenticity_support is left out on purpose: this app can't pass an
         // attestation check, so it must not claim to. A server that insists says 426.
         StringBuilder b = new StringBuilder();
@@ -145,6 +152,9 @@ final class Probe {
             r.summary = sentNumber
                     ? "The server refused this app or number."
                     : "Refused without a phone number. That can be normal: add your number and retry.";
+        } else if (code == 400) {
+            r.verdict = Verdict.BAD_REQUEST;
+            r.summary = "The server is live, but something in the request is missing or wrong.";
         } else if (code == 503 || code == 429) {
             r.verdict = Verdict.BUSY;
             r.summary = "The server says try again later. Wait a while before retrying.";

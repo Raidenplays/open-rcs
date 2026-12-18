@@ -1,14 +1,18 @@
 package io.github.raidenplays.rcsprobe;
 
 import android.app.Activity;
+import android.app.role.RoleManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
+import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 import android.text.InputType;
 import android.widget.Button;
@@ -19,7 +23,9 @@ import android.widget.TextView;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MainActivity extends Activity {
+    private static final int ROLE_REQUEST = 1;
     private Button test;
+    private Button simTest;
     private EditText number;
     private TextView output;
 
@@ -40,7 +46,19 @@ public class MainActivity extends Activity {
         number.setInputType(InputType.TYPE_CLASS_PHONE);
         test = new Button(this);
         test.setText("Run test");
-        test.setOnClickListener(v -> start());
+        test.setOnClickListener(v -> start(false));
+        TextView simIntro = new TextView(this);
+        simIntro.setText("\nSIM test: also sends your SIM ID (IMSI) and phone ID (IMEI) to Google's "
+                + "RCS server. Android only shows those to the default texting app, so it asks "
+                + "to become that. Switch back right after: picture messages that arrive "
+                + "meanwhile are lost. Normal texts are saved.");
+        simTest = new Button(this);
+        simTest.setText("Run SIM test");
+        simTest.setOnClickListener(v -> startSimTest());
+        Button restore = new Button(this);
+        restore.setText("Switch texting app back");
+        restore.setOnClickListener(v ->
+                startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)));
         output = new TextView(this);
         output.setTextIsSelectable(true);
         Button copy = new Button(this);
@@ -51,6 +69,9 @@ public class MainActivity extends Activity {
         root.addView(intro);
         root.addView(number);
         root.addView(test);
+        root.addView(simIntro);
+        root.addView(simTest);
+        root.addView(restore);
         root.addView(output);
         root.addView(copy);
         ScrollView scroll = new ScrollView(this);
@@ -58,21 +79,64 @@ public class MainActivity extends Activity {
         setContentView(scroll);
     }
 
-    private void start() {
+    private void startSimTest() {
+        RoleManager roles = getSystemService(RoleManager.class);
+        if (roles.isRoleHeld(RoleManager.ROLE_SMS)) {
+            start(true);
+        } else if (roles.isRoleAvailable(RoleManager.ROLE_SMS)) {
+            startActivityForResult(
+                    roles.createRequestRoleIntent(RoleManager.ROLE_SMS), ROLE_REQUEST);
+        } else {
+            output.setText("This phone can't change its texting app.");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != ROLE_REQUEST) return;
+        if (getSystemService(RoleManager.class).isRoleHeld(RoleManager.ROLE_SMS)) {
+            start(true);
+        } else {
+            output.setText("Not set as the texting app, so nothing was sent. If Android blocked "
+                    + "it: App info > three dots > Allow restricted settings, then try again.");
+        }
+    }
+
+    private void start(boolean withSim) {
         final String[] hosts;
-        final String msisdn;
+        final String[] queries;
+        final boolean[] numbered;
         try {
             // Follow the SIM used for mobile data. The carrier code needs no permission.
             TelephonyManager tm = getSystemService(TelephonyManager.class)
                     .createForSubscriptionId(
-                            android.telephony.SubscriptionManager.getDefaultDataSubscriptionId());
+                            SubscriptionManager.getDefaultDataSubscriptionId());
             hosts = Probe.hosts(tm.getSimOperator());
-            msisdn = Probe.normalizeNumber(number.getText().toString());
+            String msisdn = Probe.normalizeNumber(number.getText().toString());
+            if (withSim) {
+                String imsi = tm.getSubscriberId();
+                String imei = tm.getImei();
+                if (imsi == null) throw new IllegalArgumentException("Couldn't read the SIM ID");
+                hosts[0] = hosts[1]; // the carrier address was already tried by the basic test
+                String plain = build("", imsi, imei);
+                queries = msisdn.isEmpty() ? new String[] {plain}
+                        : new String[] {plain, build(msisdn, imsi, imei)};
+                numbered = new boolean[] {false, true};
+            } else {
+                String q = build(msisdn, null, null);
+                queries = new String[] {q, q};
+                numbered = new boolean[] {!msisdn.isEmpty(), !msisdn.isEmpty()};
+            }
         } catch (IllegalArgumentException e) {
             output.setText(e.getMessage());
             return;
+        } catch (SecurityException e) {
+            output.setText("Android wouldn't share the SIM ID. Nothing was sent.");
+            return;
         }
         test.setEnabled(false);
+        simTest.setEnabled(false);
         output.setText("Connecting over mobile data...");
 
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
@@ -86,7 +150,7 @@ public class MainActivity extends Activity {
                 if (!used.compareAndSet(false, true)) return;
                 ConnectivityManager.NetworkCallback self = this;
                 new Thread(() -> {
-                    String text = probeAll(network, hosts, msisdn);
+                    String text = probeAll(network, hosts, queries, numbered, withSim);
                     cm.unregisterNetworkCallback(self);
                     finish(text);
                 }).start();
@@ -99,20 +163,29 @@ public class MainActivity extends Activity {
         }, 20000);
     }
 
-    private String probeAll(Network network, String[] hosts, String msisdn) {
-        String query = Probe.query(Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE, msisdn);
-        StringBuilder report = new StringBuilder();
-        for (String host : hosts) {
-            if (report.length() > 0) report.append("\n\n----------\n\n");
-            report.append("Asked: ").append(host).append('\n');
+    private static String build(String msisdn, String imsi, String imei) {
+        return Probe.query(Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE,
+                msisdn, imsi, imei);
+    }
+
+    private String probeAll(Network network, String[] hosts, String[] queries,
+                            boolean[] numbered, boolean withSim) {
+        StringBuilder report = new StringBuilder(withSim ? "SIM test\n\n" : "Basic test\n\n");
+        for (int i = 0; i < queries.length; i++) {
+            if (i > 0) report.append("\n\n----------\n\n");
+            report.append("Asked: ").append(hosts[i]).append('\n');
             try {
-                Probe.Result r = Probe.run("https://" + host, query, !msisdn.isEmpty(),
+                Probe.Result r = Probe.run("https://" + hosts[i], queries[i], numbered[i],
                         network::openConnection);
                 report.append(r.verdict).append('\n').append(r.summary)
                         .append("\n\n").append(r.details);
-                if (r.verdict != Probe.Verdict.UNCLEAR) break;
+                // With the SIM, only a refusal or bad request is worth retrying with the number.
+                boolean retry = r.verdict == Probe.Verdict.UNCLEAR
+                        || (withSim && (r.verdict == Probe.Verdict.BAD_REQUEST
+                        || r.verdict == Probe.Verdict.REFUSED));
+                if (!retry) break;
             } catch (Exception e) {
-                // Class names only: messages can contain the full URL and number.
+                // Class names only: messages can contain the full URL, number and SIM ID.
                 report.append("No working RCS server here (")
                         .append(e.getClass().getSimpleName()).append(')');
             }
@@ -124,6 +197,7 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> {
             output.setText(text);
             test.setEnabled(true);
+            simTest.setEnabled(true);
         });
     }
 }

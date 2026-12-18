@@ -15,6 +15,10 @@ Or run `gradle assembleDebug` in this folder with the Android SDK (platform 35) 
    code. Ignore it, the app doesn't use it.
 3. Tap **Copy result**. Your number, cookies and any config contents are left out.
 
+**SIM test** also sends your IMSI and IMEI to Google's server. Android only shares those with
+the default texting app, so the app asks for that role. Switch back right after: normal texts
+are saved meanwhile, but picture messages are lost.
+
 | Result | Meaning |
 |---|---|
 | CONFIG | Got a config, registration is worth trying |
@@ -22,4 +26,5 @@ Or run `gradle assembleDebug` in this folder with the Android SDK (platform 35) 
 | DEVICE_CHECK | Server requires app or device attestation |
 | NOT_ENABLED | RCS is off for this client |
 | REFUSED | Refused, retry with a number if it was blank |
+| BAD_REQUEST | Server is live, but a field is missing or wrong |
 | BUSY | Wait before retrying |
