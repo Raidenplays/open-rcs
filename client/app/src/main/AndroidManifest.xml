@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- Privileged: needed to read IMSI/IMEI and run SIM auth as a system app on Bramble. -->
+    <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
     <!-- getIccAuthentication needs carrier privileges or system/MODIFY_PHONE_STATE.
          On Bramble, grant this by signing with the platform key or listing the app as
          privileged, so the SIM authentication below is allowed. -->
