@@ -33,6 +33,11 @@ final class Probe {
     private static final int MAX_BODY = 512 * 1024;
     private static final Pattern VERSION = Pattern.compile(
             "<parm\\s+name=\"version\"\\s+value=\"(-?\\d+)\"", Pattern.CASE_INSENSITIVE);
+    private static final Pattern VALIDITY = Pattern.compile(
+            "<parm\\s+name=\"validity\"\\s+value=\"(-?\\d+)\"", Pattern.CASE_INSENSITIVE);
+    private static final Pattern FIELD = Pattern.compile(
+            "<(?:parm\\s+name|characteristic\\s+type)=\"([A-Za-z0-9_.-]{1,40})\"",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern METHOD = Pattern.compile("<method>\\s*([^<]{1,120})</method>");
 
     private Probe() {}
@@ -90,6 +95,12 @@ final class Probe {
         return b.toString();
     }
 
+    /** Same request in the older wording (provisioning 2.0, transitional profile). */
+    static String olderFormat(String query) {
+        return query.replace("provisioning_version=5.0", "provisioning_version=2.0")
+                .replace("rcs_profile=UP_2.4", "rcs_profile=UP_T");
+    }
+
     /** "" if blank, +1XXXXXXXXXX for a 10-digit number, otherwise E.164 or an error. */
     static String normalizeNumber(String raw) {
         String s = raw == null ? "" : raw.replaceAll("[\\s().-]", "");
@@ -139,7 +150,7 @@ final class Probe {
             r.summary = "The server handed over a config. Registering is worth trying.";
         } else if (code == 200 && version != null) {
             r.verdict = Verdict.NOT_ENABLED;
-            r.summary = "The server answered, but says RCS is off for this client (version "
+            r.summary = "The server accepted the request, but gave no RCS config (version "
                     + version + ").";
         } else if (code == 200 && cookie) {
             r.verdict = Verdict.NEEDS_CODE;
@@ -170,6 +181,13 @@ final class Probe {
         d.append("Cookie set: ").append(cookie ? "yes" : "no").append('\n');
         if (location != null) d.append("Redirect host: ").append(hostOf(location)).append('\n');
         if (version != null) d.append("Config version: ").append(version).append('\n');
+        Matcher val = VALIDITY.matcher(body);
+        if (val.find()) d.append("Config validity: ").append(val.group(1)).append('\n');
+        // Field names only. Values can hold passwords and the phone number.
+        java.util.LinkedHashSet<String> fields = new java.util.LinkedHashSet<>();
+        Matcher f = FIELD.matcher(body);
+        while (f.find() && fields.size() < 60) fields.add(f.group(1));
+        if (!fields.isEmpty()) d.append("Fields: ").append(String.join(", ", fields)).append('\n');
         if (methods.length() > 0) d.append("Check methods: ").append(methods).append('\n');
         d.append("Phone number sent: ").append(sentNumber ? "yes" : "no").append('\n');
         d.append("Body: ").append(body.length()).append(" characters (not shown, may be private)");

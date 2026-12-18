@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
     }
 
     private void start(boolean withSim) {
-        final String[] hosts;
+        String[] hosts;
         final String[] queries;
         final boolean[] numbered;
         try {
@@ -118,11 +118,13 @@ public class MainActivity extends Activity {
                 String imsi = tm.getSubscriberId();
                 String imei = tm.getImei();
                 if (imsi == null) throw new IllegalArgumentException("Couldn't read the SIM ID");
-                hosts[0] = hosts[1]; // the carrier address was already tried by the basic test
+                // The carrier address was already tried by the basic test.
+                hosts = new String[] {hosts[1], hosts[1], hosts[1]};
                 String plain = build("", imsi, imei);
                 queries = msisdn.isEmpty() ? new String[] {plain}
-                        : new String[] {plain, build(msisdn, imsi, imei)};
-                numbered = new boolean[] {false, true};
+                        : new String[] {plain, build(msisdn, imsi, imei),
+                                Probe.olderFormat(build(msisdn, imsi, imei))};
+                numbered = new boolean[] {false, true, true};
             } else {
                 String q = build(msisdn, null, null);
                 queries = new String[] {q, q};
@@ -135,6 +137,7 @@ public class MainActivity extends Activity {
             output.setText("Android wouldn't share the SIM ID. Nothing was sent.");
             return;
         }
+        final String[] targets = hosts;
         test.setEnabled(false);
         simTest.setEnabled(false);
         output.setText("Connecting over mobile data...");
@@ -150,7 +153,7 @@ public class MainActivity extends Activity {
                 if (!used.compareAndSet(false, true)) return;
                 ConnectivityManager.NetworkCallback self = this;
                 new Thread(() -> {
-                    String text = probeAll(network, hosts, queries, numbered, withSim);
+                    String text = probeAll(network, targets, queries, numbered, withSim);
                     cm.unregisterNetworkCallback(self);
                     finish(text);
                 }).start();
@@ -179,9 +182,10 @@ public class MainActivity extends Activity {
                         network::openConnection);
                 report.append(r.verdict).append('\n').append(r.summary)
                         .append("\n\n").append(r.details);
-                // With the SIM, only a refusal or bad request is worth retrying with the number.
+                // With the SIM, anything short of a useful answer is worth the next variation.
                 boolean retry = r.verdict == Probe.Verdict.UNCLEAR
                         || (withSim && (r.verdict == Probe.Verdict.BAD_REQUEST
+                        || r.verdict == Probe.Verdict.NOT_ENABLED
                         || r.verdict == Probe.Verdict.REFUSED));
                 if (!retry) break;
             } catch (Exception e) {

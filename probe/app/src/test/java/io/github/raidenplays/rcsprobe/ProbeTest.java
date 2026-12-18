@@ -87,6 +87,17 @@ public class ProbeTest {
         assertTrue(sim.contains("default_sms_app=1"));
     }
 
+    @Test public void olderFormatAndFieldNames() throws Exception {
+        String q = Probe.olderFormat(Probe.query("samsung", "x", "16", ""));
+        assertTrue(q.contains("provisioning_version=2.0") && q.contains("rcs_profile=UP_T"));
+        String d = serve(200, "text/xml", null, String.format(CONFIG, "0")
+                + "<parm name=\"validity\" value=\"0\"/>", "").details;
+        assertTrue(d.contains("Config validity: 0"));
+        assertTrue(d.contains("Fields: VERS, version, UserPwd, validity")
+                || d.contains("Fields: VERS, version, UserPwd"));
+        assertFalse(d.contains("hunter2"));
+    }
+
     @Test public void verdicts() throws Exception {
         assertEquals(Probe.Verdict.CONFIG,
                 serve(200, "text/xml", null, String.format(CONFIG, "3"), "").verdict);
