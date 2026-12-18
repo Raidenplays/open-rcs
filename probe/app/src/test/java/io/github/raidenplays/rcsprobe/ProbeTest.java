@@ -54,6 +54,11 @@ public class ProbeTest {
         assertThrows(IllegalArgumentException.class, () -> Probe.host(""));
     }
 
+    @Test public void fallsBackToGoogle() {
+        assertArrayEquals(new String[] {"config.rcs.mnc220.mcc302.pub.3gppnetwork.org",
+                "rcs-acs-mcc302.jibe.google.com"}, Probe.hosts("302220"));
+    }
+
     @Test public void numbers() {
         assertEquals("", Probe.normalizeNumber(" "));
         assertEquals("+19025550123", Probe.normalizeNumber("(902) 555-0123"));

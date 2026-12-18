@@ -48,6 +48,15 @@ final class Probe {
                 + ".pub.3gppnetwork.org";
     }
 
+    /**
+     * Addresses to try in order: the GSMA default, then Google's per-country Jibe server.
+     * Some carriers (Koodo/Telus, Dec 2026) publish the default name but serve nothing there.
+     */
+    static String[] hosts(String simOperator) {
+        return new String[] {host(simOperator),
+                "rcs-acs-mcc" + simOperator.substring(0, 3) + ".jibe.google.com"};
+    }
+
     static String query(String vendor, String model, String software, String msisdn) {
         Map<String, String> p = new LinkedHashMap<>();
         p.put("vers", "0");
@@ -128,6 +137,9 @@ final class Probe {
         } else if (code == 200 && cookie) {
             r.verdict = Verdict.NEEDS_CODE;
             r.summary = "The server accepted the request and wants a texted code next.";
+        } else if (code == 511 && sentNumber) {
+            r.verdict = Verdict.REFUSED;
+            r.summary = "The server is live, but wouldn't verify this app and number.";
         } else if (code == 403 || code == 511) {
             r.verdict = Verdict.REFUSED;
             r.summary = sentNumber

@@ -32,8 +32,9 @@ public class MainActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
 
         TextView intro = new TextView(this);
-        intro.setText("Asks your carrier's RCS setup server one question over mobile data. "
-                + "It does not register your number.");
+        intro.setText("Asks your carrier's RCS setup server for settings over mobile data, "
+                + "then Google's if the carrier's doesn't answer. A number you enter is sent "
+                + "to them. It does not register your number.");
         number = new EditText(this);
         number.setHint("Phone number (leave blank first)");
         number.setInputType(InputType.TYPE_CLASS_PHONE);
@@ -58,14 +59,14 @@ public class MainActivity extends Activity {
     }
 
     private void start() {
-        final String host;
+        final String[] hosts;
         final String msisdn;
         try {
             // Follow the SIM used for mobile data. The carrier code needs no permission.
             TelephonyManager tm = getSystemService(TelephonyManager.class)
                     .createForSubscriptionId(
                             android.telephony.SubscriptionManager.getDefaultDataSubscriptionId());
-            host = Probe.host(tm.getSimOperator());
+            hosts = Probe.hosts(tm.getSimOperator());
             msisdn = Probe.normalizeNumber(number.getText().toString());
         } catch (IllegalArgumentException e) {
             output.setText(e.getMessage());
@@ -85,7 +86,7 @@ public class MainActivity extends Activity {
                 if (!used.compareAndSet(false, true)) return;
                 ConnectivityManager.NetworkCallback self = this;
                 new Thread(() -> {
-                    String text = probe(network, host, msisdn);
+                    String text = probeAll(network, hosts, msisdn);
                     cm.unregisterNetworkCallback(self);
                     finish(text);
                 }).start();
@@ -98,17 +99,25 @@ public class MainActivity extends Activity {
         }, 20000);
     }
 
-    private String probe(Network network, String host, String msisdn) {
-        try {
-            String query = Probe.query(Build.MANUFACTURER, Build.MODEL,
-                    Build.VERSION.RELEASE, msisdn);
-            Probe.Result r = Probe.run("https://" + host, query, !msisdn.isEmpty(),
-                    network::openConnection);
-            return r.verdict + "\n" + r.summary + "\n\nAsked: " + host + "\n" + r.details;
-        } catch (Exception e) {
-            // Class name only: exception messages can contain the full URL and number.
-            return "Couldn't reach " + host + "\n" + e.getClass().getSimpleName();
+    private String probeAll(Network network, String[] hosts, String msisdn) {
+        String query = Probe.query(Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE, msisdn);
+        StringBuilder report = new StringBuilder();
+        for (String host : hosts) {
+            if (report.length() > 0) report.append("\n\n----------\n\n");
+            report.append("Asked: ").append(host).append('\n');
+            try {
+                Probe.Result r = Probe.run("https://" + host, query, !msisdn.isEmpty(),
+                        network::openConnection);
+                report.append(r.verdict).append('\n').append(r.summary)
+                        .append("\n\n").append(r.details);
+                if (r.verdict != Probe.Verdict.UNCLEAR) break;
+            } catch (Exception e) {
+                // Class names only: messages can contain the full URL and number.
+                report.append("No working RCS server here (")
+                        .append(e.getClass().getSimpleName()).append(')');
+            }
         }
+        return report.toString();
     }
 
     private void finish(String text) {

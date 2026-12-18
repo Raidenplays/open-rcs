@@ -1,7 +1,7 @@
 # RCS Probe
 
 Sends the first GSMA RCS auto-configuration request to your SIM carrier's server over
-mobile data and explains the answer. It stops there: no code entry, no registration.
+mobile data, falls back to Google's per-country Jibe server, and explains the answer. It stops there: no code entry, no registration.
 
 ## Build
 
